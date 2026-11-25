@@ -82,12 +82,35 @@ MODEL_CATALOG = {
 
     "7b": [
         {
+            "id": "Qwen/Qwen2.5-3B-Instruct",
+            "name": "Qwen2.5 3B Instruct",
+        },
+        {
+            "id": "nvidia/Nemotron-Mini-4B-Instruct",
+            "name": "NVIDIA Nemotron Mini 4B Instruct",
+        },
+        {
             "id": "Qwen/Qwen2.5-7B-Instruct",
             "name": "Qwen2.5 7B Instruct",
         },
         {
             "id": "nvidia/Llama-3.1-Nemotron-Nano-8B-v1",
             "name": "NVIDIA Llama 3.1 Nemotron Nano 8B",
+        },
+    ],
+
+    "14b": [
+        {
+            "id": "Qwen/Qwen2.5-7B-Instruct",
+            "name": "Qwen2.5 7B Instruct",
+        },
+        {
+            "id": "nvidia/Llama-3.1-Nemotron-Nano-8B-v1",
+            "name": "NVIDIA Llama 3.1 Nemotron Nano 8B",
+        },
+        {
+            "id": "Qwen/Qwen2.5-14B-Instruct",
+            "name": "Qwen2.5 14B Instruct",
         },
     ],
 }
@@ -132,7 +155,9 @@ def detect_hardware():
             / (1024 ** 3)
         )
 
-        if vram_gb >= 12:
+        if vram_gb >= 15.5:
+            model_tier = "14b"
+        elif vram_gb >= 12:
             model_tier = "7b"
         else:
             model_tier = "3b"
@@ -1386,4 +1411,4 @@ def reset_setup():
 
     return {
         "ready": False
-    }
+    }
