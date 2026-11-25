@@ -156,23 +156,36 @@ function removeEmptyState() {
 }
 
 
-function formatInlineText(text) {
-    let formatted = text
+function escapeHtml(text) {
+    return text
         .replaceAll("&", "&amp;")
         .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;");
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
+}
 
-    formatted = formatted.replace(
-        /\*\*(.+?)\*\*/g,
-        "<strong>$1</strong>"
-    );
 
-    formatted = formatted.replace(
-        /\*(.+?)\*/g,
-        "<em>$1</em>"
-    );
+function formatInlineText(text) {
+    return text.split(/(`[^`\n]+`)/g)
+        .map((part) => {
+            if (
+                part.startsWith("`") &&
+                part.endsWith("`") &&
+                part.length > 2
+            ) {
+                return (
+                    '<code class="inline-code">' +
+                    escapeHtml(part.slice(1, -1)) +
+                    "</code>"
+                );
+            }
 
-    return formatted;
+            return escapeHtml(part)
+                .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+                .replace(/\*(.+?)\*/g, "<em>$1</em>");
+        })
+        .join("");
 }
 
 
@@ -186,8 +199,33 @@ function splitTableRow(line) {
 }
 
 
+function formatCodeBlock(code, language) {
+    return (
+        '<div class="code-block">' +
+
+            '<div class="code-header">' +
+
+                '<span class="code-language">' +
+                    escapeHtml(language || "code") +
+                '</span>' +
+
+                '<button type="button" class="copy-code-button">' +
+                    'Copy code' +
+                '</button>' +
+
+            '</div>' +
+
+            '<pre><code>' +
+                escapeHtml(code) +
+            '</code></pre>' +
+
+        '</div>'
+    );
+}
+
+
 function formatAssistantText(text) {
-    const lines = text.split("\n");
+    const lines = text.replace(/\r\n/g, "\n").split("\n");
     const output = [];
 
     let index = 0;
@@ -196,15 +234,48 @@ function formatAssistantText(text) {
         const line = lines[index];
         const nextLine = lines[index + 1];
 
+        // Code blocks
+        const fence = line.match(
+            /^\s*(`{3,})\s*([\w.+#-]*)\s*$/
+        );
+
+        if (fence) {
+            const language = fence[2];
+            const codeLines = [];
+
+            const closingFence = new RegExp(
+                "^\\s*`{" + fence[1].length + ",}\\s*$"
+            );
+
+            index++;
+
+            while (index < lines.length) {
+                if (closingFence.test(lines[index])) {
+                    index++;
+                    break;
+                }
+
+                codeLines.push(lines[index]);
+                index++;
+            }
+
+            output.push(
+                formatCodeBlock(
+                    codeLines.join("\n"),
+                    language
+                )
+            );
+
+            continue;
+        }
+
         // Markdown table
         if (
             line.includes("|") &&
             nextLine &&
             /^\s*\|?\s*:?-{3,}/.test(nextLine)
         ) {
-            const headers =
-                splitTableRow(line);
-
+            const headers = splitTableRow(line);
             const rows = [];
 
             index += 2;
@@ -212,12 +283,10 @@ function formatAssistantText(text) {
             while (
                 index < lines.length &&
                 lines[index].includes("|") &&
-                lines[index].trim()
+                lines[index].trim() &&
+                !/^\s*`{3,}/.test(lines[index])
             ) {
-                rows.push(
-                    splitTableRow(lines[index])
-                );
-
+                rows.push(splitTableRow(lines[index]));
                 index++;
             }
 
@@ -244,11 +313,9 @@ function formatAssistantText(text) {
                 table += "</tr>";
             }
 
-            table +=
-                "</tbody></table></div>";
+            table += "</tbody></table></div>";
 
             output.push(table);
-
             continue;
         }
 
@@ -259,64 +326,32 @@ function formatAssistantText(text) {
             continue;
         }
 
-        // Headings
-        if (/^####\s+(.+)$/.test(line)) {
-            output.push(
-                line.replace(
-                    /^####\s+(.+)$/,
-                    "<h4>$1</h4>"
-                )
-            );
-
-            index++;
-            continue;
-        }
-
-        if (/^###\s+(.+)$/.test(line)) {
-            output.push(
-                line.replace(
-                    /^###\s+(.+)$/,
-                    "<h3>$1</h3>"
-                )
-            );
-
-            index++;
-            continue;
-        }
-
-        if (/^##\s+(.+)$/.test(line)) {
-            output.push(
-                line.replace(
-                    /^##\s+(.+)$/,
-                    "<h2>$1</h2>"
-                )
-            );
-
-            index++;
-            continue;
-        }
-
-        if (/^#\s+(.+)$/.test(line)) {
-            output.push(
-                line.replace(
-                    /^#\s+(.+)$/,
-                    "<h1>$1</h1>"
-                )
-            );
-
-            index++;
-            continue;
-        }
-
-        output.push(
-            formatInlineText(line)
+        // Markdown headings
+        const heading = line.match(
+            /^(#{1,4})\s+(.+)$/
         );
+
+        if (heading) {
+            const level = heading[1].length;
+            const content = formatInlineText(heading[2]);
+
+            output.push(
+                `<h${level}>${content}</h${level}>`
+            );
+
+            index++;
+            continue;
+        }
+
+        // Regular text
+        output.push(formatInlineText(line));
 
         index++;
     }
 
     return output.join("\n");
 }
+
 
 function createUserMessage(content) {
     const row = document.createElement("div");
@@ -444,6 +479,7 @@ function renderConversations(conversations) {
         conversationList.appendChild(link);
     }
 }
+
 
 function resizeMessageInput() {
     const maximumHeight = 110;
@@ -877,6 +913,78 @@ window.addEventListener(
     }
 );
 
+
+// Theme toggle
+
+const themeToggle = document.getElementById("theme-toggle");
+
+function updateThemeButton() {
+    const isDark = document.documentElement.classList.contains(
+        "dark-mode"
+    );
+
+    const label = isDark
+        ? "Switch to light mode"
+        : "Switch to dark mode";
+
+    themeToggle.setAttribute("aria-label", label);
+    themeToggle.title = label;
+}
+
+themeToggle.addEventListener("click", () => {
+    const isDark = document.documentElement.classList.toggle(
+        "dark-mode"
+    );
+
+    try {
+        localStorage.setItem(
+            "mariyagpt-theme",
+            isDark ? "dark" : "light"
+        );
+    } catch {
+        // Theme switching still works without browser storage.
+    }
+
+    updateThemeButton();
+});
+
+
+// Copy code
+
+messagesContainer.addEventListener("click", async (event) => {
+    const button = event.target.closest(".copy-code-button");
+
+    if (!button) {
+        return;
+    }
+
+    const code = button
+        .closest(".code-block")
+        .querySelector("pre code");
+
+    if (!code) {
+        return;
+    }
+
+    try {
+        await navigator.clipboard.writeText(code.textContent);
+
+        button.textContent = "Copied!";
+
+    } catch (error) {
+        console.error(error);
+
+        button.textContent = "Copy failed";
+    }
+
+    setTimeout(() => {
+        button.textContent = "Copy code";
+    }, 2000);
+});
+
+
 resizeMessageInput();
 
 initializeChat();
+
+updateThemeButton();
