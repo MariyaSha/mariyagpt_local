@@ -60,8 +60,8 @@ runtime = {
 MODEL_CATALOG = {
     "1.5b": [
         {
-            "id": "Qwen/Qwen2-1.5B-Instruct",
-            "name": "Qwen2 1.5B Instruct",
+            "id": "Qwen/Qwen2.5-1.5B-Instruct",
+            "name": "Qwen2.5 1.5B Instruct",
         },
         {
             "id": "TinyLlama/TinyLlama-1.1B-Chat-v1.0",
@@ -1278,6 +1278,29 @@ def stream_message(
                 return_tensors="pt",
             )
 
+            if not torch.cuda.is_available():
+                while (
+                    inputs["input_ids"].shape[-1] > 1024
+                    and len(recent_messages) > 1
+                ):
+                    recent_messages = recent_messages[1:]
+
+                    prompt = tokenizer.apply_chat_template(
+                        recent_messages,
+                        tokenize=False,
+                        add_generation_prompt=True,
+                    )
+
+                    inputs = tokenizer(
+                        prompt,
+                        return_tensors="pt",
+                    )
+
+                if inputs["input_ids"].shape[-1] > 1024:
+                    raise RuntimeError(
+                        "Your message is too long for CPU mode."
+                    )
+
             model_device = next(
                 model.parameters()
             ).device
@@ -1317,6 +1340,18 @@ def stream_message(
                 "eos_token_id":
                     tokenizer.eos_token_id,
             }
+
+            if model_device.type == "cpu":
+                generation_kwargs.update({
+                    "max_new_tokens": 256,
+                    "do_sample": False,
+                    "temperature": None,
+                    "top_p": None,
+                    "top_k": None,
+                    "repetition_penalty": 1.1,
+                    "eos_token_id":
+                        model.generation_config.eos_token_id,
+                })
 
             def run_generation():
                 try:
@@ -1411,4 +1446,4 @@ def reset_setup():
 
     return {
         "ready": False
-    }
+    }
